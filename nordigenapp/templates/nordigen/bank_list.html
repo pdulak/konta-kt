@@ -1,20 +1,97 @@
 {% extends 'dashboard/base_layout.html' %}
+{% load static %}
+{% load nordigen_filters %}
 
 {% block main_container %}
 
-    {% if requisitions %}
+    <!-- EUA Expiration Warnings -->
+    {% if eua_warnings %}
+        <div class="col col-xl-12 col-lg-12 mb-4">
+            <div class="alert {% if eua_warnings.0.severity == 'error' %}alert-danger{% else %}alert-warning{% endif %}" role="alert">
+                <h4 class="alert-heading">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    {% if eua_warnings.0.severity == 'error' %}
+                        Bank Connections Require Attention
+                    {% else %}
+                        Bank Connections Expiring Soon
+                    {% endif %}
+                </h4>
+                <p>Some of your bank connections need attention:</p>
+                <ul>
+                    {% for warning in eua_warnings %}
+                        <li>
+                            <strong>{{ warning.requisition.institution_id|get_institution_name }}:</strong>
+                            {{ warning.message }}
+                            {% if warning.days_remaining %}
+                                ({{ warning.days_remaining }} days remaining)
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+                <hr>
+                <p class="mb-0">Please renew your bank connections to ensure uninterrupted access to your financial data.</p>
+            </div>
+        </div>
+    {% endif %}
+
+    {% if requisitions.results %}
         <div class="col col-xl-6 col-lg-12">
             <h4>Current connections and accounts</h4>
             <ul>
                 {% for requisition in requisitions.results %}
-                    <li style="margin-bottom: 40px">
-                        <h4>{{ requisition.institution_id }}</h4>
-                        <a href="{{ requisition.link }}" target="_blank">Connect additional account</a>
-                        <a href="/nordigen/delete_requisition/{{ requisition.id }}" style="color: #f00">Delete requisition</a>
-                        <br>
-    {#                    {{ requisition.id }}<br>#}
-    {#                    {{ requisition.created }}<br>#}
-                        status: {{ requisition.status }}<br>
+                    <li style="margin-bottom: 40px; padding: 15px; border: 1px solid #dee2e6; border-radius: 5px;">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <h4>
+                                {{ requisition.institution_id|get_institution_name }}
+                                <span class="badge {{ requisition.status_info.status_class }}">
+                                    {{ requisition.status_info.status_text }}
+                                </span>
+                            </h4>
+                        </div>
+                        
+                        <!-- Connection Status Indicators -->
+                        <div class="mb-3">
+                            {% if requisition.status_info.is_active %}
+                                <span class="text-success">
+                                    <i class="bi bi-check-circle-fill"></i> Connection Active
+                                </span>
+                                {% if requisition.status_info.warning %}
+                                    <span class="text-warning ms-2">
+                                        <i class="bi bi-exclamation-triangle-fill"></i>
+                                        {% if requisition.status_info.warning == 'eua_expiring_soon' %}
+                                            Expiring in {{ requisition.status_info.days_until_expiration }} days
+                                        {% elif requisition.status_info.warning == 'eua_expired' %}
+                                            Connection Expired
+                                        {% endif %}
+                                    </span>
+                                {% endif %}
+                            {% elif requisition.status_info.is_expired %}
+                                <span class="text-danger">
+                                    <i class="bi bi-x-circle-fill"></i> Connection Expired
+                                </span>
+                            {% else %}
+                                <span class="text-muted">
+                                    <i class="bi bi-question-circle-fill"></i> Status: {{ requisition.status_info.status }}
+                                </span>
+                            {% endif %}
+                        </div>
+                        
+                        <div class="mb-2">
+                            <small class="text-muted">
+                                Accounts: {{ requisition.status_info.account_count }} | 
+                                Created: {{ requisition.status_info.created_date|date:"Y-m-d" }}
+                            </small>
+                        </div>
+                        
+                        <div class="mb-2">
+                            <a href="{{ requisition.link }}" target="_blank" class="btn btn-sm btn-primary">
+                                <i class="bi bi-plus-circle"></i> Connect additional account
+                            </a>
+                            <a href="/nordigen/delete_requisition/{{ requisition.id }}" class="btn btn-sm btn-danger">
+                                <i class="bi bi-trash"></i> Delete requisition
+                            </a>
+                        </div>
+                        
                         <br>
                         {% if requisition.accounts %}
                             {% include 'nordigen/requisition_accounts_list.html' %}

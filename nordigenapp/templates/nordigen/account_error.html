@@ -1,0 +1,102 @@
+{% extends 'dashboard/base_layout.html' %}
+{% load static %}
+
+{% block main_container %}
+
+<div class="col col-xl-6 col-lg-12">
+    <h4>
+        Account: {{ account_id }}
+    </h4>
+
+    {% if error %}
+        <div class="alert alert-danger" role="alert">
+            <h4 class="alert-heading">
+                <i class="bi bi-exclamation-triangle-fill"></i>
+                {{ error.title }}
+            </h4>
+            <p>{{ error.message }}</p>
+            <hr>
+            
+            {% if error.action_steps %}
+                <h5 class="mb-3">What you can do:</h5>
+                <ol class="mb-0">
+                    {% for step in error.action_steps %}
+                        <li>{{ step|safe }}</li>
+                    {% endfor %}
+                </ol>
+            {% endif %}
+            
+            {% if error.can_retry %}
+                <div class="mt-3">
+                    <button onclick="location.reload()" class="btn btn-warning">
+                        <i class="bi bi-arrow-clockwise"></i> Try Again
+                    </button>
+                </div>
+            {% endif %}
+        </div>
+        
+        <div class="mt-3">
+            <a href="/nordigen/bank_list/" class="btn btn-primary">
+                <i class="bi bi-bank"></i> Go to Bank List
+            </a>
+            <a href="/" class="btn btn-secondary">
+                <i class="bi bi-house"></i> Return to Dashboard
+            </a>
+        </div>
+        
+        {% if error.expiration_date %}
+            <div class="mt-3">
+                <small class="text-muted">
+                    <strong>Connection expired:</strong> {{ error.expiration_date }}
+                </small>
+            </div>
+        {% endif %}
+        
+        <!-- Technical details (collapsed by default) -->
+        <div class="mt-3">
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#technicalDetails">
+                Show Technical Details
+            </button>
+            <div class="collapse mt-2" id="technicalDetails">
+                <div class="card card-body bg-light">
+                    <h6 class="card-title">Technical Information</h6>
+                    <dl class="row">
+                        <dt class="col-sm-3">Error Type:</dt>
+                        <dd class="col-sm-9">{{ error.error_type }}</dd>
+                        
+                        <dt class="col-sm-3">Status Code:</dt>
+                        <dd class="col-sm-9">{{ error.status_code }}</dd>
+                        
+                        <dt class="col-sm-3">Account ID:</dt>
+                        <dd class="col-sm-9">{{ account_id }}</dd>
+                        
+                        <dt class="col-sm-3">Technical Message:</dt>
+                        <dd class="col-sm-9"><code>{{ error.technical_message }}</code></dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+    
+    {% if kontakt_accounts %}
+        <div class="mt-4">
+            <h5>Available Accounts for Assignment</h5>
+            <div class="alert alert-info" role="alert">
+                Once you resolve the connection issue, you can assign this Nordigen account to one of your existing accounts.
+            </div>
+            <select id="nordigen_assignment" class="form-select">
+                {% for k_account in kontakt_accounts %}
+                    <option value="{{ k_account.id }}" {% if k_account.nordigen_id == account_id %}SELECTED{% endif %}>
+                        {{ k_account.bank__name }}: {{ k_account.name }}; {{ k_account.number }}
+                    </option>
+                {% endfor %}
+            </select>
+            <button onclick="assign_to_account()" class="btn btn-primary mt-2" disabled>
+                Assign Account
+            </button>
+            <div id="assignment_result"></div>
+        </div>
+    {% endif %}
+</div>
+
+{% endblock %}

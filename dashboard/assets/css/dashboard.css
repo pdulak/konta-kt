@@ -281,3 +281,57 @@ a[aria-busy=true] {
     transform: rotate(360deg);
   }
 }
+
+/*
+ * Nordigen Connection Status Indicators
+ */
+
+.status-active {
+  color: #198754; /* Bootstrap success color */
+}
+
+.status-expired {
+  color: #dc3545; /* Bootstrap danger color */
+}
+
+.status-rejected {
+  color: #dc3545; /* Bootstrap danger color */
+}
+
+.status-scheduled {
+  color: #0dcaf0; /* Bootstrap info color */
+}
+
+.status-pending {
+  color: #ffc107; /* Bootstrap warning color */
+}
+
+.status-unknown {
+  color: #6c757d; /* Bootstrap secondary color */
+}
+
+/* Connection warning indicators */
+.expiring-soon {
+  border-left: 4px solid #ffc107;
+  padding-left: 8px;
+}
+
+.expired {
+  border-left: 4px solid #dc3545;
+  padding-left: 8px;
+}
+
+/* Error page styling */
+.error-container {
+  padding: 20px;
+  margin-top: 20px;
+}
+
+.technical-details {
+  font-family: 'Courier New', monospace;
+  font-size: 0.85em;
+  background-color: #f8f9fa;
+  padding: 15px;
+  border-radius: 5px;
+  margin-top: 15px;
+}

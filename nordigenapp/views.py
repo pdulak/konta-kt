@@ -13,9 +13,11 @@ import time
 import os
 import json
 from json2html import *
+from requests.exceptions import HTTPError, RequestException
 
 from .models import NordigenTokens
 from accounts.models import Account
+from .utils import extract_nordigen_error, get_connection_status, check_eua_expiration_warnings
 
 import sys
 import os.path
@@ -33,12 +35,41 @@ nordigen_client = NordigenClient(
 
 @login_required(login_url='/auth/login/')
 def bank_list(request):
-    context = {
-        'institutions': get_list_of_banks(),
-        'requisitions': list_requisitions(),
-        'kontakt_accounts': get_accounts_with_assignments(),
-    }
-    return render(request, 'nordigen/bank_list.html', context)
+    try:
+        raw_institutions = get_list_of_banks()
+        raw_requisitions = list_requisitions()
+        
+        # Process requisitions to add connection status
+        requisitions_with_status = []
+        for req in raw_requisitions.get('results', []) if isinstance(raw_requisitions, dict) else raw_requisitions:
+            status_info = get_connection_status(req)
+            requisitions_with_status.append({
+                **req,
+                'status_info': status_info
+            })
+        
+        # Check for EUA expiration warnings
+        eua_warnings = check_eua_expiration_warnings(
+            raw_requisitions.get('results', []) if isinstance(raw_requisitions, dict) else raw_requisitions
+        )
+        
+        context = {
+            'institutions': raw_institutions,
+            'requisitions': {'results': requisitions_with_status},
+            'eua_warnings': eua_warnings,
+            'kontakt_accounts': get_accounts_with_assignments(),
+        }
+        return render(request, 'nordigen/bank_list.html', context)
+    except Exception as e:
+        logger.error(f"Error in bank_list: {str(e)}")
+        # Return basic error page
+        return render(request, 'nordigen/bank_list.html', {
+            'institutions': [],
+            'requisitions': {'results': []},
+            'eua_warnings': [],
+            'kontakt_accounts': [],
+            'error': str(e)
+        })
 
 
 def delete_requisition(request, requisition_id):
@@ -76,12 +107,42 @@ def connect_bank(request, institution_id):
 
 @login_required(login_url='/auth/login/')
 def account_details(request, account_id):
-    context = {
-        'account_id': account_id,
-        'details': get_account_details(account_id),
-        'kontakt_accounts': get_accounts_with_assignments(),
-    }
-    return render(request, 'nordigen/account.html', context)
+    try:
+        details = get_account_details(account_id)
+        context = {
+            'account_id': account_id,
+            'details': details,
+            'kontakt_accounts': get_accounts_with_assignments(),
+        }
+        return render(request, 'nordigen/account.html', context)
+    except (HTTPError, RequestException) as e:
+        error_info = extract_nordigen_error(e)
+        context = {
+            'account_id': account_id,
+            'error': error_info,
+            'kontakt_accounts': get_accounts_with_assignments(),
+        }
+        return render(request, 'nordigen/account_error.html', context)
+    except Exception as e:
+        logger.error(f"Unexpected error in account_details for {account_id}: {str(e)}")
+        error_info = {
+            'error_type': 'unexpected_error',
+            'status_code': 500,
+            'title': 'Unexpected Error',
+            'message': 'An unexpected error occurred while fetching account details.',
+            'technical_message': str(e),
+            'action_steps': [
+                'Try refreshing the page',
+                'Contact support if the problem persists'
+            ],
+            'can_retry': True
+        }
+        context = {
+            'account_id': account_id,
+            'error': error_info,
+            'kontakt_accounts': get_accounts_with_assignments(),
+        }
+        return render(request, 'nordigen/account_error.html', context)
 
 
 @login_required(login_url='/auth/login/')
@@ -92,42 +153,89 @@ def assign_account(request, kontakt_account_id, nordigen_account_id, iban):
 
 @login_required(login_url='/auth/login/')
 def account_transactions(request, account_id):
-    context = {
-        'account_id': account_id,
-        'account_name': '',
-        'account_number': '',
-        'transactions': read_account_transactions_from_file_or_api(account_id)
-    }
-    for this_account in Account.objects.filter(nordigen_id=account_id):
-        context['account_name'] = this_account.name
-        context['account_number'] = this_account.number
+    try:
+        context = {
+            'account_id': account_id,
+            'account_name': '',
+            'account_number': '',
+            'transactions': read_account_transactions_from_file_or_api(account_id)
+        }
+        for this_account in Account.objects.filter(nordigen_id=account_id):
+            context['account_name'] = this_account.name
+            context['account_number'] = this_account.number
 
-    df = convert_transactions_to_dataframe(account_id, context['account_number'],
-                                           context['transactions']['transactions']['booked'])
+        df = convert_transactions_to_dataframe(account_id, context['account_number'],
+                                            context['transactions']['transactions']['booked'])
 
-    return HttpResponse(df.to_html() + json2html.convert(context))
+        return HttpResponse(df.to_html() + json2html.convert(context))
+    except (HTTPError, RequestException) as e:
+        error_info = extract_nordigen_error(e)
+        error_html = f"""
+        <div class="alert alert-danger" role="alert">
+            <h4 class="alert-heading">{error_info['title']}</h4>
+            <p>{error_info['message']}</p>
+            <hr>
+            <h5>What you can do:</h5>
+            <ol>
+                {''.join(f'<li>{step}</li>' for step in error_info['action_steps'])}
+            </ol>
+        </div>
+        """
+        return HttpResponse(error_html, status=error_info.get('status_code', 500))
+    except Exception as e:
+        logger.error(f"Unexpected error in account_transactions for {account_id}: {str(e)}")
+        error_html = f"""
+        <div class="alert alert-danger" role="alert">
+            <h4 class="alert-heading">Unexpected Error</h4>
+            <p>An unexpected error occurred while fetching transactions.</p>
+            <p><strong>Error:</strong> {str(e)}</p>
+        </div>
+        """
+        return HttpResponse(error_html, status=500)
 
 
 @login_required(login_url='/auth/login/')
 def account_transactions_json(request, account_id):
-    context = read_account_transactions_from_file_or_api(account_id)
-
-    return JsonResponse(context['transactions']['booked'], safe=False)
+    try:
+        context = read_account_transactions_from_file_or_api(account_id)
+        return JsonResponse(context['transactions']['booked'], safe=False)
+    except (HTTPError, RequestException) as e:
+        error_info = extract_nordigen_error(e)
+        return JsonResponse({
+            'error': True,
+            'error_info': error_info,
+            'message': error_info['message']
+        }, status=error_info.get('status_code', 500))
+    except Exception as e:
+        logger.error(f"Unexpected error in account_transactions_json for {account_id}: {str(e)}")
+        return JsonResponse({
+            'error': True,
+            'message': 'An unexpected error occurred while fetching transactions.',
+            'error_type': 'unexpected_error'
+        }, status=500)
 
 
 @login_required(login_url='/auth/login/')
 def account_transactions_import(request, account_id):
-    transactions = read_account_transactions_from_file_or_api(account_id)
-    account_number = ''
-    for this_account in Account.objects.filter(nordigen_id=account_id):
-        account_number = this_account.number
+    try:
+        transactions = read_account_transactions_from_file_or_api(account_id)
+        account_number = ''
+        for this_account in Account.objects.filter(nordigen_id=account_id):
+            account_number = this_account.number
 
-    df = convert_transactions_to_dataframe(account_id, account_number,
-                                           transactions['transactions']['booked'])
+        df = convert_transactions_to_dataframe(account_id, account_number,
+                                            transactions['transactions']['booked'])
 
-    df_duplicates, df_imported = common.do_import(df)
+        df_duplicates, df_imported = common.do_import(df)
 
-    return HttpResponse(f"Imported: {df_imported.shape[0]}, Duplicates: {df_duplicates.shape[0]}")
+        return HttpResponse(f"Imported: {df_imported.shape[0]}, Duplicates: {df_duplicates.shape[0]}")
+    except (HTTPError, RequestException) as e:
+        error_info = extract_nordigen_error(e)
+        return HttpResponse(f"Error: {error_info['title']} - {error_info['message']}", 
+                          status=error_info.get('status_code', 500))
+    except Exception as e:
+        logger.error(f"Unexpected error in account_transactions_import for {account_id}: {str(e)}")
+        return HttpResponse(f"Error: An unexpected error occurred - {str(e)}", status=500)
 
 
 def read_account_transactions_from_file_or_api(account_id):
